@@ -90,6 +90,8 @@ model Story {
   updatedAt        DateTime      @updatedAt
   viewedAt         DateTime?
   viewCount        Int           @default(0)
+  /// Set once on first activation event (lead, share, invite, gift, etc.).
+  activatedAt      DateTime?
   deleteToken      String        @unique
   lead             Lead          @relation(fields: [leadId], references: [id], onDelete: Cascade)
   recipient        Recipient     @relation(fields: [recipientId], references: [id], onDelete: Cascade)
@@ -102,6 +104,7 @@ model Story {
   @@index([slug])
   @@index([createdAt])
   @@index([shareToken])
+  @@index([activatedAt])
 }
 
 model StoryContribution {

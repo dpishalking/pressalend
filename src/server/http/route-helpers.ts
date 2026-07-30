@@ -24,6 +24,7 @@ export function getStoryAccessFromRequest(request: Request, bodyAccess?: { acces
 }
 
 export function limited(request: Request, namespace: string, limit: number, windowMs = 60_000): Response | null {
+  if (process.env.E2E_DISABLE_RATE_LIMIT === "1") return null;
   const key = request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ?? "unknown";
   const result = rateLimit(`${namespace}:${key}`, { limit, windowMs });
   return result.allowed ? null : Response.json({ error: "Слишком много запросов. Попробуйте позже." }, { status: 429 });

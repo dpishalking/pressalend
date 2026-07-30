@@ -3,7 +3,7 @@
 import { useMemo, useState } from "react";
 import { Button } from "@/components/ui/Button";
 import { Checkbox } from "@/components/ui/Fields";
-import { analyticsEvents, trackClientEvent } from "@/lib/analytics/events";
+import { analyticsEvents, trackClientEvent, trackServerStoryEvent } from "@/lib/analytics/events";
 import { shareCardFormats, type ShareCardFormat } from "@/lib/story/share-cards";
 import { getStoredAccessToken } from "@/lib/story-access-client";
 
@@ -55,6 +55,7 @@ export function ShareCardsPanel({
       link.click();
       URL.revokeObjectURL(objectUrl);
       trackClientEvent(analyticsEvents.shareCardCreated, { format });
+      void trackServerStoryEvent(slug, "share_card_created", { format });
     } catch {
       setError("Не удалось скачать карточку.");
     } finally {

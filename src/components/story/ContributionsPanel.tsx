@@ -7,7 +7,6 @@ import { withStoryAccess } from "@/lib/story-access-client";
 
 type Contribution = {
   id: string;
-  inviteToken: string;
   authorName?: string;
   relationship?: string;
   text?: string;
@@ -45,13 +44,12 @@ export function ContributionsPanel({
       setError("Не удалось создать приглашение.");
       return;
     }
-    const data = (await response.json()) as { inviteUrl?: string; inviteToken?: string; contributionId?: string };
+    const data = (await response.json()) as { inviteUrl?: string; contributionId?: string };
     setInviteUrl(data.inviteUrl ?? "");
-    if (data.contributionId && data.inviteToken) {
+    if (data.contributionId) {
       setItems((current) => [
         {
           id: data.contributionId!,
-          inviteToken: data.inviteToken!,
           status: "pending",
         },
         ...current,

@@ -1,5 +1,7 @@
 "use client";
 
+import { useEffect, useRef } from "react";
+import { trackServerStoryEvent } from "@/lib/analytics/events";
 import type { NarrativeChapter, SourceFact } from "@/types/source-fact";
 
 const exactnessLabels: Record<string, string> = {
@@ -42,15 +44,97 @@ function FactCard({ fact }: { fact: SourceFact }) {
   );
 }
 
+function useChapterOpened(slug: string | undefined, chapterId: string) {
+  const ref = useRef<HTMLElement | null>(null);
+  useEffect(() => {
+    const node = ref.current;
+    if (!slug || !node) return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          void trackServerStoryEvent(slug, "chapter_opened", { chapterId });
+          observer.disconnect();
+        }
+      },
+      { threshold: 0.35 },
+    );
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [slug, chapterId]);
+  return ref;
+}
+
+function EmptyChapter({
+  slug,
+  chapter,
+}: {
+  slug?: string;
+  chapter: NarrativeChapter;
+}) {
+  const ref = useChapterOpened(slug, chapter.id);
+  return (
+    <section ref={ref} className="story-reveal section-rule py-6">
+      <p className="text-xs uppercase tracking-[0.2em] text-[var(--muted)]">Уровень точности</p>
+      <h2 className="font-serif mt-2 text-2xl">{chapter.title}</h2>
+      <p className="mt-3 max-w-2xl border-l-2 border-[var(--border)] pl-4 text-sm text-[var(--muted)]">
+        {chapter.missingReason}
+      </p>
+    </section>
+  );
+}
+
+function FilledChapter({
+  slug,
+  chapter,
+}: {
+  slug?: string;
+  chapter: NarrativeChapter;
+}) {
+  const ref = useChapterOpened(slug, chapter.id);
+  return (
+    <section ref={ref} className="story-reveal section-rule py-8">
+      <div className="flex items-start gap-4">
+        <span className="chapter-mark">{chapterMarks[chapter.id] ?? "•"}</span>
+        <div>
+          <p className="text-xs uppercase tracking-[0.2em] text-[var(--muted)]">Исторические материалы</p>
+          <h2 className="font-serif mt-1 text-3xl sm:text-4xl">{chapter.title}</h2>
+          <p className="mt-3 max-w-2xl text-[var(--muted)]">{chapter.subtitle}</p>
+          {chapter.availableExactnessLevels.length ? (
+            <div className="mt-3 flex flex-wrap gap-2">
+              {chapter.availableExactnessLevels.map((level) => (
+                <span key={level} className="badge-exact">
+                  {exactnessLabels[level]}
+                </span>
+              ))}
+            </div>
+          ) : null}
+        </div>
+      </div>
+      {chapter.cards.length ? (
+        <div className={`mt-6 grid gap-4 ${chapter.cards.length > 1 ? "sm:grid-cols-2" : ""}`}>
+          {chapter.cards.map((fact) => (
+            <FactCard key={fact.id} fact={fact} />
+          ))}
+        </div>
+      ) : chapter.missingReason ? (
+        <p className="mt-5 border-l-2 border-[var(--border)] pl-4 text-[var(--muted)]">
+          {chapter.missingReason}
+        </p>
+      ) : null}
+    </section>
+  );
+}
+
 export function NarrativeChapters({
+  slug,
   chapters,
   unlocked,
 }: {
+  slug?: string;
   chapters: NarrativeChapter[];
   unlocked: boolean;
 }) {
   const visible = chapters.filter((chapter) => {
-    // Cover, personal bridge and gift continuation are rendered by dedicated UI blocks.
     if (chapter.id === "cover" || chapter.id === "personalBridge" || chapter.id === "giftContinuation") {
       return false;
     }
@@ -60,56 +144,13 @@ export function NarrativeChapters({
 
   return (
     <>
-      {visible.map((chapter) => {
-        if (chapter.coverage === "empty" && chapter.id !== "personalBridge") {
-          return (
-            <section key={chapter.id} className="story-reveal section-rule py-6">
-              <p className="text-xs uppercase tracking-[0.2em] text-[var(--muted)]">
-                Уровень точности
-              </p>
-              <h2 className="font-serif mt-2 text-2xl">{chapter.title}</h2>
-              <p className="mt-3 max-w-2xl border-l-2 border-[var(--border)] pl-4 text-sm text-[var(--muted)]">
-                {chapter.missingReason}
-              </p>
-            </section>
-          );
-        }
-
-        return (
-          <section key={chapter.id} className="story-reveal section-rule py-8">
-            <div className="flex items-start gap-4">
-              <span className="chapter-mark">{chapterMarks[chapter.id] ?? "•"}</span>
-              <div>
-                <p className="text-xs uppercase tracking-[0.2em] text-[var(--muted)]">
-                  Исторические материалы
-                </p>
-                <h2 className="font-serif mt-1 text-3xl sm:text-4xl">{chapter.title}</h2>
-                <p className="mt-3 max-w-2xl text-[var(--muted)]">{chapter.subtitle}</p>
-                {chapter.availableExactnessLevels.length ? (
-                  <div className="mt-3 flex flex-wrap gap-2">
-                    {chapter.availableExactnessLevels.map((level) => (
-                      <span key={level} className="badge-exact">
-                        {exactnessLabels[level]}
-                      </span>
-                    ))}
-                  </div>
-                ) : null}
-              </div>
-            </div>
-            {chapter.cards.length ? (
-              <div className={`mt-6 grid gap-4 ${chapter.cards.length > 1 ? "sm:grid-cols-2" : ""}`}>
-                {chapter.cards.map((fact) => (
-                  <FactCard key={fact.id} fact={fact} />
-                ))}
-              </div>
-            ) : chapter.missingReason ? (
-              <p className="mt-5 border-l-2 border-[var(--border)] pl-4 text-[var(--muted)]">
-                {chapter.missingReason}
-              </p>
-            ) : null}
-          </section>
-        );
-      })}
+      {visible.map((chapter) =>
+        chapter.coverage === "empty" ? (
+          <EmptyChapter key={chapter.id} slug={slug} chapter={chapter} />
+        ) : (
+          <FilledChapter key={chapter.id} slug={slug} chapter={chapter} />
+        ),
+      )}
     </>
   );
 }

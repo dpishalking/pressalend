@@ -66,7 +66,7 @@ export default function RootLayout({
         ) : null}
         {ymId ? (
           <Script id="metrika" strategy="afterInteractive">
-            {`(function(m,e,t,r,i,k,a){m[i]=m[i]||function(){(m[i].a=m[i].a||[]).push(arguments)};m[i].l=1*new Date();k=e.createElement(t),a=e.getElementsByTagName(t)[0],k.async=1,k.src=r,a.parentNode.insertBefore(k,a)})(window,document,'script','https://mc.yandex.ru/metrika/tag.js','ym');ym(${Number(ymId)},'init',{clickmap:true,trackLinks:true,accurateTrackBounce:true});`}
+            {`(function(m,e,t,r,i,k,a){m[i]=m[i]||function(){(m[i].a=m[i].a||[]).push(arguments)};m[i].l=1*new Date();k=e.createElement(t),a=e.getElementsByTagName(t)[0],k.async=1,k.src=r,a.parentNode.insertBefore(k,a)})(window,document,'script','https://mc.yandex.ru/metrika/tag.js','ym');(function(){try{var u=new URL(location.href);if(u.searchParams.has('access')||u.searchParams.has('share')){u.searchParams.delete('access');u.searchParams.delete('share');history.replaceState(history.state,'',u.pathname+u.search+u.hash);}}catch(e){}ym(${Number(ymId)},'init',{clickmap:true,trackLinks:true,accurateTrackBounce:true,ut:'noindex'});})();`}
           </Script>
         ) : null}
         {children}

@@ -1,5 +1,8 @@
+import { scrubSensitiveQueryFromUrl } from "@/lib/security/scrub-url";
+
 const ACCESS_PREFIX = "rp_story_access:";
 const DELETE_PREFIX = "rp_story_delete:";
+const SHARE_PREFIX = "rp_story_share:";
 
 export function storeStorySecrets(slug: string, accessToken: string, deleteToken?: string) {
   if (typeof window === "undefined") return;
@@ -7,9 +10,19 @@ export function storeStorySecrets(slug: string, accessToken: string, deleteToken
   if (deleteToken) sessionStorage.setItem(`${DELETE_PREFIX}${slug}`, deleteToken);
 }
 
+export function storeShareToken(slug: string, shareToken: string) {
+  if (typeof window === "undefined") return;
+  sessionStorage.setItem(`${SHARE_PREFIX}${slug}`, shareToken);
+}
+
 export function getStoredAccessToken(slug: string): string | null {
   if (typeof window === "undefined") return null;
   return sessionStorage.getItem(`${ACCESS_PREFIX}${slug}`);
+}
+
+export function getStoredShareToken(slug: string): string | null {
+  if (typeof window === "undefined") return null;
+  return sessionStorage.getItem(`${SHARE_PREFIX}${slug}`);
 }
 
 export function resolveStoryAccess(slug: string): { access?: string; share?: string } {
@@ -19,11 +32,18 @@ export function resolveStoryAccess(slug: string): { access?: string; share?: str
   const fromQueryShare = params.get("share");
   if (fromQueryAccess) {
     storeStorySecrets(slug, fromQueryAccess);
+    scrubSensitiveQueryFromUrl();
     return { access: fromQueryAccess };
   }
-  if (fromQueryShare) return { share: fromQueryShare };
-  const stored = getStoredAccessToken(slug);
-  return stored ? { access: stored } : {};
+  if (fromQueryShare) {
+    storeShareToken(slug, fromQueryShare);
+    scrubSensitiveQueryFromUrl();
+    return { share: fromQueryShare };
+  }
+  const storedAccess = getStoredAccessToken(slug);
+  if (storedAccess) return { access: storedAccess };
+  const storedShare = getStoredShareToken(slug);
+  return storedShare ? { share: storedShare } : {};
 }
 
 export function withStoryAccess(slug: string, body: Record<string, unknown> = {}) {

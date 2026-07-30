@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { Button } from "@/components/ui/Button";
 import { Input, Textarea } from "@/components/ui/Fields";
-import { analyticsEvents, trackClientEvent } from "@/lib/analytics/events";
+import { analyticsEvents, trackClientEvent, trackServerStoryEvent } from "@/lib/analytics/events";
 import { withStoryAccess } from "@/lib/story-access-client";
 
 export type PersonalLayerData = {
@@ -130,6 +130,7 @@ export function PersonalLayerSection({
           onClick={() => {
             setStarted(true);
             trackClientEvent(analyticsEvents.personalLayerStarted);
+            void trackServerStoryEvent(slug, "personal_layer_started");
           }}
         >
           Добавить воспоминания

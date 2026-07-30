@@ -26,6 +26,11 @@ import {
   getWikipediaEventsOnDate,
   getWikipediaPeopleBornOnDate,
 } from "@/lib/providers/wikipedia-onthisday-provider";
+import {
+  isClientAllowedStoryEvent,
+  isServerStoryEvent,
+  writeStoryEvent,
+} from "@/lib/analytics/story-events";
 import { sanitizeText } from "@/lib/security/sanitize";
 import { buildNarrativeChapters } from "@/lib/story/narrative";
 import {
@@ -179,7 +184,14 @@ function serializeStory(story: StoryRecord, mode: StoryAccessMode): Record<strin
         headline: content.headline,
         subtitle: content.subtitle,
         atmosphere: content.atmosphere,
-        chapters: content.chapters?.filter((chapter) =>
+        chapters: buildNarrativeChapters(shareFacts, {
+          recipientName: firstName,
+          city: "",
+          countryName: "",
+          birthDate: "",
+          headline: content.headline,
+          subtitle: content.subtitle,
+        }).filter((chapter) =>
           ["exactDay", "localWorld", "culture", "prices", "sameBirthdayPeople"].includes(chapter.id),
         ),
       },
@@ -221,16 +233,15 @@ function serializeStory(story: StoryRecord, mode: StoryAccessMode): Record<strin
       subtitle: content.subtitle,
       atmosphere: content.atmosphere,
       transitions: content.transitions ?? [],
-      chapters:
-        content.chapters ??
-        buildNarrativeChapters(facts, {
-          recipientName: story.recipient.name,
-          city: story.recipient.city,
-          countryName: story.recipient.countryName,
-          birthDate: story.recipient.birthDate.toISOString().slice(0, 10),
-          headline: content.headline,
-          subtitle: content.subtitle,
-        }),
+      // Rebuild from current facts so hidden/unpublished/source-less cards stay out.
+      chapters: buildNarrativeChapters(facts, {
+        recipientName: story.recipient.name,
+        city: story.recipient.city,
+        countryName: story.recipient.countryName,
+        birthDate: story.recipient.birthDate.toISOString().slice(0, 10),
+        headline: content.headline,
+        subtitle: content.subtitle,
+      }),
     },
     facts,
     personalLayer: story.personalInput
@@ -246,7 +257,7 @@ function serializeStory(story: StoryRecord, mode: StoryAccessMode): Record<strin
       : null,
     contributions: (story.contributions ?? []).map((item) => ({
       id: item.id,
-      inviteToken: item.inviteToken,
+      // inviteToken is never returned in story payloads — only via explicit invite create.
       authorName: item.authorName ?? undefined,
       relationship: item.relationship ?? undefined,
       text: item.text ?? undefined,
@@ -257,6 +268,7 @@ function serializeStory(story: StoryRecord, mode: StoryAccessMode): Record<strin
     })),
     locked: false,
     hasContact,
+    activatedAt: story.activatedAt?.toISOString() ?? null,
     dataCompleteness: (story.sourcePayload as { dataCompleteness?: number } | null)?.dataCompleteness ?? null,
   };
 }
@@ -359,6 +371,18 @@ export async function generateStory(input: CreateStoryInput) {
       })) },
     }, include: storyInclude });
   });
+  await writeStoryEvent({
+    storyId: created.id,
+    leadId: created.leadId,
+    eventName: "generation_started",
+    payload: { countryCode: input.countryCode },
+  });
+  await writeStoryEvent({
+    storyId: created.id,
+    leadId: created.leadId,
+    eventName: "provider_completed",
+    payload: { ...providerStatus, factCount: facts.length },
+  });
   return {
     storyId: created.id,
     slug: created.slug,
@@ -443,6 +467,12 @@ export async function submitLead(slug: string, leadForm: LeadFormInput, accessTo
     prisma,
   );
   void sendTelegramNotification(`Новый лид (${score.temperature}, ${score.score}/100)\n${summary}`, prisma);
+  await writeStoryEvent({
+    storyId: story.id,
+    leadId: story.leadId,
+    eventName: "lead_submitted",
+    payload: { method: leadForm.preferredContactMethod },
+  });
   return getStoryBySlug(slug, { accessToken });
 }
 
@@ -505,13 +535,11 @@ export async function submitPersonalStoryInput(
     },
   });
 
-  await prisma.storyEvent.create({
-    data: {
-      storyId: story.id,
-      leadId: story.leadId,
-      eventName: "personal_layer_completed",
-      payload: { hasPhoto: Boolean(input.photoUrl) },
-    },
+  await writeStoryEvent({
+    storyId: story.id,
+    leadId: story.leadId,
+    eventName: "personal_layer_completed",
+    payload: { hasPhoto: Boolean(input.photoUrl) },
   });
 
   return getStoryBySlug(slug, { accessToken });
@@ -567,6 +595,12 @@ export async function submitGiftRequest(slug: string, request: GiftRequestInput,
     deliveryCountry: request.deliveryCountry,
     deliveryCity: request.deliveryCity,
   }, prisma);
+  await writeStoryEvent({
+    storyId: story.id,
+    leadId: story.leadId,
+    eventName: "gift_request_submitted",
+    payload: { selectedProduct },
+  });
   return getStoryBySlug(slug, { accessToken });
 }
 
@@ -578,6 +612,12 @@ export async function publishStoryShare(slug: string, accessToken?: string | nul
     where: { id: story.id },
     data: { isPublic: true, shareToken },
     include: storyInclude,
+  });
+  await writeStoryEvent({
+    storyId: updated.id,
+    leadId: updated.leadId,
+    eventName: "story_published",
+    payload: {},
   });
   return {
     slug: updated.slug,
@@ -595,23 +635,42 @@ export async function revokeStoryShare(slug: string, accessToken?: string | null
     data: { isPublic: false, shareToken: null },
     include: storyInclude,
   });
+  await writeStoryEvent({
+    storyId: updated.id,
+    leadId: updated.leadId,
+    eventName: "story_share_revoked",
+    payload: {},
+  });
   return serializeStory(updated, "owner");
 }
 
-export async function recordStoryEvent(slug: string, eventName: string, payload: Record<string, unknown> = {}, access?: StoryAccessInput) {
-  const story = await prisma.story.findUnique({ where: { slug }, select: { id: true, leadId: true, publicToken: true, shareToken: true, isPublic: true } });
+export async function recordStoryEvent(
+  slug: string,
+  eventName: string,
+  payload: Record<string, unknown> = {},
+  access?: StoryAccessInput,
+) {
+  if (!isServerStoryEvent(eventName) || !isClientAllowedStoryEvent(eventName)) return null;
+  const story = await prisma.story.findUnique({
+    where: { slug },
+    select: { id: true, leadId: true, publicToken: true, shareToken: true, isPublic: true },
+  });
   if (!story) return null;
   const owner = safeEqualToken(story.publicToken, access?.accessToken);
   const share = story.isPublic && safeEqualToken(story.shareToken, access?.shareToken);
   if (!owner && !share) return null;
-  return prisma.storyEvent.create({
-    data: {
-      storyId: story.id,
-      leadId: story.leadId,
-      eventName: sanitizeText(eventName, 100),
-      payload: payload as Prisma.InputJsonValue,
-    },
+  const onceKey =
+    eventName === "chapter_opened" && typeof payload.chapterId === "string"
+      ? payload.chapterId
+      : undefined;
+  const result = await writeStoryEvent({
+    storyId: story.id,
+    leadId: story.leadId,
+    eventName,
+    payload,
+    onceKey,
   });
+  return result.written ? { ok: true } : { ok: true, deduped: true };
 }
 
 export async function createContributionInvite(slug: string, accessToken?: string | null) {
@@ -621,18 +680,15 @@ export async function createContributionInvite(slug: string, accessToken?: strin
   const contribution = await prisma.storyContribution.create({
     data: { storyId: story.id, inviteToken, status: "pending" },
   });
-  await prisma.storyEvent.create({
-    data: {
-      storyId: story.id,
-      leadId: story.leadId,
-      eventName: "relative_invited",
-      payload: { contributionId: contribution.id },
-    },
+  await writeStoryEvent({
+    storyId: story.id,
+    leadId: story.leadId,
+    eventName: "relative_invited",
+    payload: { contributionId: contribution.id },
   });
   const appUrl = process.env.NEXT_PUBLIC_APP_URL ?? "";
   return {
     contributionId: contribution.id,
-    inviteToken,
     inviteUrl: `${appUrl}/contribute/${inviteToken}`,
   };
 }
@@ -644,7 +700,6 @@ export async function getContributionInvite(inviteToken: string) {
   });
   if (!contribution) return null;
   return {
-    inviteToken: contribution.inviteToken,
     status: contribution.status,
     recipientDisplayName: displayFirstName(contribution.story.recipient.name),
     submitted: Boolean(contribution.text),
@@ -675,13 +730,11 @@ export async function submitContribution(input: {
       status: "pending",
     },
   });
-  await prisma.storyEvent.create({
-    data: {
-      storyId: contribution.storyId,
-      leadId: contribution.story.leadId,
-      eventName: "contribution_submitted",
-      payload: { contributionId: contribution.id, hasPhoto: Boolean(input.photoUrl) },
-    },
+  await writeStoryEvent({
+    storyId: contribution.storyId,
+    leadId: contribution.story.leadId,
+    eventName: "contribution_submitted",
+    payload: { contributionId: contribution.id, hasPhoto: Boolean(input.photoUrl) },
   });
   return { id: updated.id, status: updated.status };
 }
@@ -703,16 +756,13 @@ export async function decideContribution(
       approvedAt: decision === "approved" ? new Date() : null,
     },
   });
-  if (decision === "approved") {
-    await prisma.storyEvent.create({
-      data: {
-        storyId: story.id,
-        leadId: story.leadId,
-        eventName: "contribution_approved",
-        payload: { contributionId },
-      },
-    });
-  }
+  await writeStoryEvent({
+    storyId: story.id,
+    leadId: story.leadId,
+    eventName: decision === "approved" ? "contribution_approved" : "contribution_rejected",
+    payload: { contributionId },
+    onceKey: `${decision}:${contributionId}`,
+  });
   return updated;
 }
 

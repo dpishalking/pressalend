@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/Button";
 import { Checkbox, Input, Select, Textarea } from "@/components/ui/Fields";
-import { analyticsEvents, trackClientEvent } from "@/lib/analytics/events";
+import { analyticsEvents, trackClientEvent, trackServerStoryEvent } from "@/lib/analytics/events";
 import { recommendGifts } from "@/lib/gifts/recommend";
 import { storyApiUrl, withStoryAccess } from "@/lib/story-access-client";
 import { NarrativeChapters } from "@/components/story/NarrativeChapters";
@@ -50,7 +50,6 @@ type Story = {
   personalLayer?: PersonalLayerData | null;
   contributions?: Array<{
     id: string;
-    inviteToken: string;
     authorName?: string;
     relationship?: string;
     text?: string;
@@ -97,7 +96,7 @@ function LeadCaptureForm({
       method: String(data.get("preferredContactMethod")),
     });
     setSent(true);
-    onSuccess();
+    window.setTimeout(() => onSuccess(), 600);
   }
 
   return (
@@ -382,6 +381,7 @@ export function StoryView({ slug, printable = false }: { slug: string; printable
     setLeadReason(reason);
     setLeadOpen(true);
     trackClientEvent(analyticsEvents.leadFormOpened, { reason });
+    void trackServerStoryEvent(slug, "lead_form_opened", { reason });
   }
 
   function openGift() {
@@ -389,6 +389,7 @@ export function StoryView({ slug, printable = false }: { slug: string; printable
     setGiftOpen(true);
     trackClientEvent(analyticsEvents.giftCtaClicked);
     trackClientEvent(analyticsEvents.originalNewspaperRequested);
+    void trackServerStoryEvent(slug, "original_newspaper_requested");
   }
 
   return (
@@ -408,6 +409,7 @@ export function StoryView({ slug, printable = false }: { slug: string; printable
             onOpen={() => {
               setCoverOpen(true);
               trackClientEvent(analyticsEvents.coverRevealed);
+              void trackServerStoryEvent(slug, "cover_revealed");
             }}
           />
         ) : (
@@ -462,6 +464,7 @@ export function StoryView({ slug, printable = false }: { slug: string; printable
         <HookQuote text={atmosphere.slice(0, 900)} />
 
         <NarrativeChapters
+          slug={slug}
           chapters={story.generatedContent?.chapters ?? []}
           unlocked
         />
@@ -526,6 +529,39 @@ export function StoryView({ slug, printable = false }: { slug: string; printable
         )}
 
         {isOwner && !showCoverFirst ? (
+          <GiftContinuation
+            slug={slug}
+            story={story}
+            personalLayer={personalLayer}
+            facts={facts}
+            openGift={openGift}
+          />
+        ) : null}
+
+        {giftOpen ? <GiftModal slug={slug} close={() => setGiftOpen(false)} /> : null}
+      </article>
+    </main>
+  );
+}
+
+function GiftContinuation({
+  slug,
+  story,
+  personalLayer,
+  facts,
+  openGift,
+}: {
+  slug: string;
+  story: Story;
+  personalLayer: PersonalLayerData | null;
+  facts: Fact[];
+  openGift: () => void;
+}) {
+  useEffect(() => {
+    void trackServerStoryEvent(slug, "gift_recommendation_viewed");
+  }, [slug]);
+
+  return (
           <section className="story-reveal relative mt-8 border-y-2 border-[var(--ink)] bg-[var(--paper-dark)] px-5 py-8 pb-24 sm:pb-8">
             <p className="text-xs uppercase tracking-[0.2em] text-[var(--accent)]">Подарочное продолжение</p>
             <h2 className="font-serif mt-2 text-3xl">Сохраните этот день не только на экране</h2>
@@ -588,11 +624,6 @@ export function StoryView({ slug, printable = false }: { slug: string; printable
               );
             })()}
           </section>
-        ) : null}
-
-        {giftOpen ? <GiftModal slug={slug} close={() => setGiftOpen(false)} /> : null}
-      </article>
-    </main>
   );
 }
 

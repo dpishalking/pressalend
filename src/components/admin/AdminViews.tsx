@@ -37,10 +37,104 @@ function PageTitle({ title, children }: { title: string; children?: React.ReactN
   return <div className="mb-6 flex flex-wrap items-end justify-between gap-3 border-b-2 border-[var(--ink)] pb-3"><div><p className="text-xs font-semibold uppercase tracking-[0.18em] text-[var(--accent)]">Администрирование</p><h1 className="font-serif text-3xl font-bold">{title}</h1></div>{children}</div>;
 }
 
+type Funnel = {
+  storiesCreated: number;
+  coversRevealed: number;
+  storiesActivated: number;
+  leadsSubmitted: number;
+  giftRequestsSubmitted: number;
+  activationRate: number;
+  leadConversion: number;
+  giftRequestConversion: number;
+};
+
+function pct(value: number) {
+  return `${(value * 100).toFixed(1)}%`;
+}
+
 export function DashboardView() {
-  const [counts, setCounts] = useState({ leads: "—", stories: "—" });
-  useEffect(() => { Promise.all([fetch("/api/admin/leads?take=100"), fetch("/api/admin/stories?take=100")]).then(async ([leads, stories]) => setCounts({ leads: String((await leads.json()).leads?.length ?? 0), stories: String((await stories.json()).stories?.length ?? 0) })).catch(() => undefined); }, []);
-  return <><PageTitle title="Сводка редакции" /><div className="grid gap-4 sm:grid-cols-2"><article className="border border-[var(--ink)] bg-[var(--paper)] p-5"><p className="text-sm text-[var(--muted)]">Лиды в выборке</p><p className="font-serif text-5xl">{counts.leads}</p><Link href="/admin/leads" className="mt-4 inline-block text-sm underline">Открыть лиды →</Link></article><article className="border border-[var(--ink)] bg-[var(--paper)] p-5"><p className="text-sm text-[var(--muted)]">Созданные выпуски</p><p className="font-serif text-5xl">{counts.stories}</p><Link href="/admin/stories" className="mt-4 inline-block text-sm underline">Открыть выпуски →</Link></article></div></>;
+  const [funnel, setFunnel] = useState<Funnel | null>(null);
+  const [error, setError] = useState("");
+  const [from, setFrom] = useState(() => {
+    const date = new Date();
+    date.setDate(date.getDate() - 30);
+    return date.toISOString().slice(0, 10);
+  });
+  const [to, setTo] = useState(() => new Date().toISOString().slice(0, 10));
+
+  useEffect(() => {
+    const query = new URLSearchParams({
+      from: new Date(`${from}T00:00:00.000Z`).toISOString(),
+      to: new Date(`${to}T23:59:59.999Z`).toISOString(),
+    });
+    fetch(`/api/admin/funnel?${query}`)
+      .then(async (response) => {
+        if (!response.ok) throw new Error("funnel_failed");
+        return response.json();
+      })
+      .then((data: Funnel) => setFunnel(data))
+      .catch(() => setError("Не удалось загрузить воронку."));
+  }, [from, to]);
+
+  const cards = funnel
+    ? [
+        ["Создано выпусков", funnel.storiesCreated],
+        ["Открыто первых полос", funnel.coversRevealed],
+        ["Activated stories", funnel.storiesActivated],
+        ["Сохранено контактов", funnel.leadsSubmitted],
+        ["Запросов подарка", funnel.giftRequestsSubmitted],
+        ["Activation rate", pct(funnel.activationRate)],
+        ["Lead conversion", pct(funnel.leadConversion)],
+        ["Gift request conversion", pct(funnel.giftRequestConversion)],
+      ]
+    : [];
+
+  return (
+    <>
+      <PageTitle title="Сводка редакции">
+        <div className="flex flex-wrap gap-2 text-sm">
+          <label>
+            С{" "}
+            <input
+              type="date"
+              value={from}
+              onChange={(event) => setFrom(event.target.value)}
+              className="border border-[var(--border)] bg-[var(--paper)] px-2 py-1"
+            />
+          </label>
+          <label>
+            По{" "}
+            <input
+              type="date"
+              value={to}
+              onChange={(event) => setTo(event.target.value)}
+              className="border border-[var(--border)] bg-[var(--paper)] px-2 py-1"
+            />
+          </label>
+        </div>
+      </PageTitle>
+      <Notice error={error} />
+      <p className="mb-4 text-sm text-[var(--muted)]">
+        Агрегаты по всей выборке за период. Контакты и персональные данные не отображаются.
+      </p>
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        {cards.map(([label, value]) => (
+          <article key={String(label)} className="border border-[var(--ink)] bg-[var(--paper)] p-5">
+            <p className="text-sm text-[var(--muted)]">{label}</p>
+            <p className="font-serif text-4xl">{value}</p>
+          </article>
+        ))}
+      </div>
+      <div className="mt-6 flex gap-4 text-sm">
+        <Link href="/admin/leads" className="underline">
+          Открыть лиды →
+        </Link>
+        <Link href="/admin/stories" className="underline">
+          Открыть выпуски →
+        </Link>
+      </div>
+    </>
+  );
 }
 
 export function LeadsView() {
