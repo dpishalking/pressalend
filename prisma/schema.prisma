@@ -1,0 +1,249 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model Lead {
+  id                     String       @id @default(cuid())
+  createdAt              DateTime     @default(now())
+  updatedAt              DateTime     @updatedAt
+  sessionId              String?
+  contactName            String?
+  email                  String?
+  phone                  String?
+  messenger              String?
+  preferredContactMethod String?
+  consentPersonalData    Boolean      @default(false)
+  consentMarketing       Boolean      @default(false)
+  source                 String?
+  medium                 String?
+  campaign               String?
+  content                String?
+  term                   String?
+  referrer               String?
+  score                  Int          @default(0)
+  temperature            String       @default("cold")
+  status                 String       @default("new")
+  managerComment         String?
+  urgency                String?
+  desiredReaction        Json?
+  giftInterest           String?
+  deliveryCountry        String?
+  deliveryCity           String?
+  giftOccasionDate       DateTime?
+  giftContactMethod      String?
+  giftComment            String?
+  relationship           String?
+  recipients             Recipient[]
+  stories                Story[]
+  storyEvents            StoryEvent[]
+  giftRequests           GiftRequest[]
+
+  @@index([createdAt])
+  @@index([score])
+  @@index([temperature])
+  @@index([status])
+}
+
+model Recipient {
+  id              String    @id @default(cuid())
+  leadId          String
+  name            String
+  birthDate       DateTime
+  countryCode     String
+  countryName     String
+  city            String
+  latitude        Float?
+  longitude       Float?
+  relationship    String
+  occasion        String
+  occasionDate    DateTime?
+  desiredReaction Json
+  urgency         String?
+  lead            Lead      @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  stories         Story[]
+
+  @@index([birthDate])
+  @@index([countryCode])
+}
+
+model Story {
+  id               String        @id @default(cuid())
+  slug             String        @unique
+  leadId           String
+  recipientId      String
+  status           String        @default("preview")
+  locale           String        @default("ru")
+  /// Private capability token for owner access (not a public share id).
+  publicToken      String        @unique
+  /// Opaque public share token; set only after explicit publish.
+  shareToken       String?       @unique
+  isPublic         Boolean       @default(false)
+  generatedContent Json
+  sourcePayload    Json
+  coverImageUrl    String?
+  createdAt        DateTime      @default(now())
+  updatedAt        DateTime      @updatedAt
+  viewedAt         DateTime?
+  viewCount        Int           @default(0)
+  deleteToken      String        @unique
+  lead             Lead          @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  recipient        Recipient     @relation(fields: [recipientId], references: [id], onDelete: Cascade)
+  facts            Fact[]
+  events           StoryEvent[]
+  giftRequests     GiftRequest[]
+  personalInput    PersonalStoryInput?
+  contributions    StoryContribution[]
+
+  @@index([slug])
+  @@index([createdAt])
+  @@index([shareToken])
+}
+
+model StoryContribution {
+  id           String    @id @default(cuid())
+  storyId      String
+  inviteToken  String    @unique
+  authorName   String?
+  relationship String?
+  text         String?
+  photoUrl     String?
+  audioUrl     String?
+  status       String    @default("pending")
+  consent      Boolean   @default(false)
+  createdAt    DateTime  @default(now())
+  approvedAt   DateTime?
+  story        Story     @relation(fields: [storyId], references: [id], onDelete: Cascade)
+
+  @@index([storyId])
+  @@index([status])
+}
+
+model PersonalStoryInput {
+  id               String   @id @default(cuid())
+  storyId          String   @unique
+  valuedFor        String
+  signaturePhrase  String
+  familyMemory     String
+  photoUrl         String?
+  personalHeadline String?
+  quoteOfIssue     String?
+  familyColumn     String?
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+  story            Story    @relation(fields: [storyId], references: [id], onDelete: Cascade)
+}
+
+model GiftRequest {
+  id                     String   @id @default(cuid())
+  storyId                String
+  leadId                 String
+  deliveryCountry        String
+  deliveryCity           String
+  occasionDate           DateTime?
+  preferredContactMethod String?
+  comment                String?
+  selectedProduct        String?
+  createdAt              DateTime @default(now())
+  story                  Story    @relation(fields: [storyId], references: [id], onDelete: Cascade)
+  lead                   Lead     @relation(fields: [leadId], references: [id], onDelete: Cascade)
+
+  @@index([storyId])
+  @@index([leadId])
+  @@index([createdAt])
+}
+
+model Fact {
+  id          String    @id @default(cuid())
+  storyId     String
+  category    String
+  title       String
+  summary     String
+  exactness   String
+  sourceName  String
+  sourceUrl   String?
+  eventDate   DateTime?
+  countryCode String?
+  imageUrl    String?
+  confidence  String
+  sortOrder   Int       @default(0)
+  isHidden    Boolean   @default(false)
+  story       Story     @relation(fields: [storyId], references: [id], onDelete: Cascade)
+
+  @@index([storyId])
+  @@index([category])
+}
+
+model CuratedEntry {
+  id             String   @id @default(cuid())
+  category       String
+  countryCode    String?
+  yearFrom       Int
+  yearTo         Int
+  title          String
+  description    String?
+  value          Float?
+  currency       String?
+  convertedValue Float?
+  explanation    String?
+  sourceName     String
+  sourceUrl      String?
+  confidence     String   @default("editorial")
+  isApproved     Boolean  @default(false)
+  isTestData     Boolean  @default(false)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  @@index([category])
+  @@index([countryCode])
+  @@index([yearFrom])
+  @@index([isApproved])
+}
+
+model ApiCache {
+  id        String   @id @default(cuid())
+  provider  String
+  cacheKey  String
+  payload   Json
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+
+  @@unique([provider, cacheKey])
+  @@index([cacheKey])
+  @@index([expiresAt])
+}
+
+model WebhookJob {
+  id            String    @id @default(cuid())
+  eventType     String
+  payload       Json
+  status        String    @default("pending")
+  attempts      Int       @default(0)
+  lastError     String?
+  nextAttemptAt DateTime?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  @@index([status])
+  @@index([createdAt])
+}
+
+model StoryEvent {
+  id        String   @id @default(cuid())
+  storyId   String?
+  leadId    String?
+  eventName String
+  payload   Json
+  createdAt DateTime @default(now())
+  story     Story?   @relation(fields: [storyId], references: [id], onDelete: Cascade)
+  lead      Lead?    @relation(fields: [leadId], references: [id], onDelete: Cascade)
+
+  @@index([eventName])
+  @@index([createdAt])
+  @@index([storyId])
+  @@index([leadId])
+}

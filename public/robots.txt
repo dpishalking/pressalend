@@ -1,0 +1,7 @@
+User-agent: *
+Allow: /
+Allow: /create
+Disallow: /admin
+Disallow: /api
+
+# Story pages set noindex metadata individually.
